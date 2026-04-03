@@ -28,6 +28,8 @@ class Settings(BaseSettings):
 
     # ── Agent ─────────────────────────────────────────────
     AGENT_POLL_INTERVAL_SECONDS: int
+    LOG_LOOKBACK: int = 300
+    METRICS_WINDOW: int = 300
     GEMINI_API_KEY: str
     GEMINI_MODEL: str
 
