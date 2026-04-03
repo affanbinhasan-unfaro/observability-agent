@@ -46,7 +46,7 @@ class Settings(BaseSettings):
     DASHBOARD_API_HOST: str
     DASHBOARD_API_PORT: int
 
-    model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
+    model_config = {"env_file": ".env", "env_file_encoding": "utf-8", "extra": "ignore"}
 
 
 settings = Settings()
