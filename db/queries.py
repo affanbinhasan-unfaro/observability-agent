@@ -107,3 +107,78 @@ async def insert_agent_activity(
     await session.commit()
     await session.refresh(activity)
     return activity.id
+
+
+async def get_traffic_timeseries(
+    session: AsyncSession, minutes: int = 1440, bucket_minutes: int = 60
+) -> list[dict]:
+    cutoff = datetime.now(tz=timezone.utc) - timedelta(minutes=minutes)
+    bucket_secs = bucket_minutes * 60
+    stmt = text("""
+        SELECT
+            to_timestamp(
+                floor(extract(epoch from timestamp) / :bucket_secs) * :bucket_secs
+            ) AT TIME ZONE 'UTC' AS bucket,
+            COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE status_code >= 500) AS errors
+        FROM logs
+        WHERE timestamp >= :cutoff
+        GROUP BY bucket
+        ORDER BY bucket
+    """)
+    result = await session.execute(stmt, {"cutoff": cutoff, "bucket_secs": bucket_secs})
+    rows = result.fetchall()
+    return [
+        {
+            "time": row.bucket.isoformat(),
+            "requests": int(row.total),
+            "errors": int(row.errors),
+        }
+        for row in rows
+    ]
+
+
+async def get_response_time_timeseries(
+    session: AsyncSession, minutes: int = 1440, bucket_minutes: int = 60
+) -> list[dict]:
+    cutoff = datetime.now(tz=timezone.utc) - timedelta(minutes=minutes)
+    bucket_secs = bucket_minutes * 60
+    stmt = text("""
+        SELECT
+            to_timestamp(
+                floor(extract(epoch from timestamp) / :bucket_secs) * :bucket_secs
+            ) AT TIME ZONE 'UTC' AS bucket,
+            ROUND(AVG(response_time_ms)::numeric, 1) AS avg_ms,
+            ROUND(
+                PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY response_time_ms)::numeric, 1
+            ) AS p95_ms
+        FROM logs
+        WHERE timestamp >= :cutoff AND response_time_ms IS NOT NULL
+        GROUP BY bucket
+        ORDER BY bucket
+    """)
+    result = await session.execute(stmt, {"cutoff": cutoff, "bucket_secs": bucket_secs})
+    rows = result.fetchall()
+    return [
+        {
+            "time": row.bucket.isoformat(),
+            "avg_ms": float(row.avg_ms),
+            "p95_ms": float(row.p95_ms),
+        }
+        for row in rows
+    ]
+
+
+async def get_recent_error_logs(
+    session: AsyncSession, minutes: int = 1440, limit: int = 50
+) -> list[Row]:
+    cutoff = datetime.now(tz=timezone.utc) - timedelta(minutes=minutes)
+    stmt = (
+        select(Log)
+        .where(Log.level.in_(["ERROR", "CRITICAL"]))
+        .where(Log.timestamp >= cutoff)
+        .order_by(Log.timestamp.desc())
+        .limit(limit)
+    )
+    result = await session.execute(stmt)
+    return result.scalars().all()
